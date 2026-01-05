@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sourdough Master App</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- THE APP COMPONENT ---
+        const SourdoughApp = () => {
+            // State
+            const [loaves, setLoaves] = useState(4);
+            const [roomTemp, setRoomTemp] = useState(21);
+            const [finishTime, setFinishTime] = useState("09:00");
+            const [completedSteps, setCompletedSteps] = useState([]);
+            const [timer, setTimer] = useState({ id: null, seconds: 0, isActive: false });
+            const [showVisualGuide, setShowVisualGuide] = useState(null);
+
+            // Logic: Temp Adjustment
+            const calculateDuration = (baseDuration) => {
+                if (roomTemp <= 22) return baseDuration;
+                const diff = roomTemp - 22;
+                const factor = 1 - (diff * 0.1);
+                return Math.max(Math.round(baseDuration * factor), 10);
+            };
+
+            // Logic: Dynamic Time Calculation
+            const calculateTime = (originalTimeStr) => {
+                const [h, m] = originalTimeStr.split(':').map(Number);
+                const [th, tm] = finishTime.split(':').map(Number);
+                // Base target is 09:00 (540 mins)
+                const targetMins = th * 60 + tm;
+                const baseMins = 9 * 60;
+                const delta = targetMins - baseMins;
+
+                let totalMins = (h * 60 + m) + delta;
+                if (totalMins < 0) totalMins += 1440; // Handle day wrap
+                
+                const finalH = Math.floor(totalMins / 60) % 24;
+                const finalM = totalMins % 60;
+                return `${String(finalH).padStart(2, '0')}:${String(finalM).padStart(2, '0')}`;
+            };
+
+            // Data: Ingredients
+            const ingredients = [
+                { name: "קמח לבן (שטיבל/סוגת)", base: 1320 },
+                { name: "קמח כוסמין מלא", base: 600 },
+                { name: "מים", base: 1350 },
+                { name: "לביין בשיא", base: 400 },
+                { name: "מלח", base: 42 }
+            ];
+
+            // Data: Steps
+            const steps = [
+                { 
+                    id: 'l1', day: 'שני', baseTime: "20:00", task: "האכלת לביין", 
+                    detail: "30ג אם + 225ג מים + 225ג קמח", 
+                    visual: "המחמצת צריכה להיות סמיכה כמו חומוס. בבוקר היא תהיה מוסית ותפוחה.",
+                    baseTimer: 0 
+                },
+                { 
+                    id: 't1', day: 'שלישי', baseTime: "06:00", task: "אוטוליזה", 
+                    detail: "ערבוב גס, מנוחה", 
+                    visual: "בצק 'מרופט' ולא אחיד (Shaggy Mass). אין צורך שיהיה חלק, רק שלא יהיה קמח יבש.",
+                    baseTimer: 45 
+                },
+                { 
+                    id: 't2', day: 'שלישי', baseTime: "07:00", task: "ערבוב סופי", 
+                    detail: "הוספת לביין ומלח", 
+                    visual: "הבצק מתחיל להתאחד. הוספת המים והמלח תגרום לו להיראות 'קרוע' בהתחלה.",
+                    baseTimer: 0 
+                },
+                { 
+                    id: 't3', day: 'שלישי', baseTime: "08:00", task: "למינציה", 
+                    detail: "מתיחה על שיש רטוב", 
+                    visual: "יריעה דקה ושקופה (Windowpane). אם נקרע - לעצור ולתת מנוחה.",
+                    baseTimer: 45 
+                },
+                { 
+                    id: 'bulk', day: 'שלישי', baseTime: "09:30", task: "תפיחה (Bulk)", 
+                    detail: "עד סימנים ויזואליים!", 
+                    visual: "קריטי: עליה של 30-50% בנפח. בועות קטנות בצדדים. רועד כמו ג'לי (Jiggle).",
+                    baseTimer: 180 
+                },
+                { 
+                    id: 'shape', day: 'שלישי', baseTime: "12:30", task: "עיצוב ומקרר", 
+                    detail: "חלוקה ל-4, עיצוב ושינה בקור", 
+                    visual: "פני בצק מתוחים וחלקים. תפר למעלה בתוך הסלסלה.",
+                    baseTimer: 0 
+                },
+                { 
+                    id: 'bake1', day: 'רביעי', baseTime: "06:00", task: "אפייה כיכר 1", 
+                    detail: "25 דק' סגור / 20 פתוח", 
+                    visual: "זהוב-חום עמוק, צליל חלול בנקישה בתחתית.",
+                    baseTimer: 45 
+                },
+            ];
+
+            // Timer Engine
+            useEffect(() => {
+                let interval = null;
+                if (timer.isActive && timer.seconds > 0) {
+                interval = setInterval(() => setTimer(t => ({ ...t, seconds: t.seconds - 1 })), 1000);
+                } else if (timer.seconds === 0 && timer.isActive) {
+                alert("⏰ הטיימר הסתיים! בדוק את הבצק.");
+                setTimer(t => ({ ...t, isActive: false }));
+                }
+                return () => clearInterval(interval);
+            }, [timer.isActive, timer.seconds]);
+
+            const toggleStep = (id) => {
+                setCompletedSteps(prev => prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]);
+            };
+
+            return (
+                <div className="max-w-xl mx-auto p-4 pb-32">
+                    {/* Header */}
+                    <header className="mb-6 bg-slate-800 p-5 rounded-3xl border-b-4 border-orange-500 shadow-2xl">
+                        <div className="flex justify-between items-center mb-4">
+                            <h1 className="text-3xl font-black tracking-tight flex items-center gap-2">
+                                <span>👨‍🍳</span> Sourdough Pro
+                            </h1>
+                        </div>
+
+                        {/* Temp Slider */}
+                        <div className="bg-slate-700/50 p-4 rounded-2xl border border-slate-600 mb-4">
+                            <div className="flex justify-between items-center mb-2">
+                                <label className="flex items-center gap-2 text-sm font-bold text-orange-400">
+                                    <span>🌡️</span> טמפ' מטבח
+                                </label>
+                                <span className="text-2xl font-black">{roomTemp}°C</span>
+                            </div>
+                            <input 
+                                type="range" min="18" max="30" step="1"
+                                value={roomTemp}
+                                onChange={(e) => setRoomTemp(Number(e.target.value))}
+                                className="w-full h-2 bg-slate-600 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                            />
+                            <p className="text-xs text-slate-400 mt-2 text-center">
+                                {roomTemp > 24 ? "⚠️ זהירות: תפיחה מהירה מאוד!" : "מצב אופטימלי לאפייה רגועה"}
+                            </p>
+                        </div>
+
+                        {/* Controls */}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="bg-slate-700 p-3 rounded-2xl">
+                                <label className="block text-xs text-slate-400 mb-1">כמות כיכרות</label>
+                                <div className="flex items-center justify-between">
+                                    <button onClick={() => setLoaves(Math.max(1, loaves-1))} className="w-8 h-8 bg-slate-600 rounded flex items-center justify-center font-bold">-</button>
+                                    <span className="text-2xl font-black">{loaves}</span>
+                                    <button onClick={() => setLoaves(loaves+1)} className="w-8 h-8 bg-slate-600 rounded flex items-center justify-center font-bold">+</button>
+                                </div>
+                            </div>
+                            <div className="bg-slate-700 p-3 rounded-2xl">
+                                <label className="block text-xs text-slate-400 mb-1">יעד סיום (רביעי)</label>
+                                <input type="time" value={finishTime} onChange={e => setFinishTime(e.target.value)} 
+                                    className="bg-transparent text-xl font-black w-full text-orange-500 focus:outline-none"/>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Ingredients */}
+                    <div className="grid grid-cols-2 gap-3 mb-8">
+                        {ingredients.map((ing, i) => (
+                        <div key={i} className="bg-slate-800 p-3 rounded-2xl border border-slate-700">
+                            <p className="text-slate-400 text-xs mb-1">{ing.name}</p>
+                            <p className="text-xl font-black text-orange-400">{Math.round((ing.base/4)*loaves)}<span className="text-sm mr-1 text-slate-300">גרם</span></p>
+                        </div>
+                        ))}
+                    </div>
+
+                    {/* Steps */}
+                    <div className="space-y-4">
+                        {steps.map((step) => {
+                        const adjustedDuration = calculateDuration(step.baseTimer);
+                        const isDone = completedSteps.includes(step.id);
+                        const calculatedTime = calculateTime(step.baseTime);
+
+                        return (
+                            <div key={step.id} className={`p-5 rounded-3xl border-2 transition-all ${isDone ? 'bg-slate-800/50 border-green-900 opacity-50' : 'bg-slate-800 border-slate-700'}`}>
+                                <div className="flex justify-between items-start mb-2">
+                                    <div className="flex-1 pl-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-orange-500 font-mono font-bold text-lg">{calculatedTime}</span>
+                                            <span className="text-xs font-bold bg-slate-700 px-2 py-0.5 rounded text-slate-300">{step.day}</span>
+                                        </div>
+                                        <h3 className={`text-xl font-black mt-1 ${isDone ? 'line-through' : ''}`}>{step.task}</h3>
+                                        <p className="text-sm text-slate-400">{step.detail}</p>
+                                        
+                                        {step.baseTimer > 0 && roomTemp > 22 && (
+                                            <p className="text-xs text-red-400 mt-1 font-bold">*קוצר מ-{step.baseTimer} ל-{adjustedDuration} דק'</p>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-col gap-2">
+                                        <button onClick={() => setShowVisualGuide(step.id)} className="p-2 bg-slate-700 rounded-xl text-2xl">👁️</button>
+                                        <button onClick={() => toggleStep(step.id)} className={`p-2 rounded-xl text-2xl border ${isDone ? 'border-green-500 text-green-500' : 'border-slate-600 text-slate-600'}`}>
+                                            {isDone ? '✓' : '○'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {step.baseTimer > 0 && !isDone && (
+                                    <button 
+                                    onClick={() => setTimer({ id: step.id, seconds: adjustedDuration * 60, isActive: true })}
+                                    className="w-full mt-3 bg-orange-500/10 text-orange-500 py-3 rounded-xl font-bold border border-orange-500/20 active:scale-95 transition-transform"
+                                    >
+                                    ⏱️ הפעל טיימר ({adjustedDuration} דק')
+                                    </button>
+                                )}
+                            </div>
+                        );
+                        })}
+                    </div>
+
+                    {/* Visual Guide Modal */}
+                    {showVisualGuide && (
+                        <div className="fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowVisualGuide(null)}>
+                        <div className="bg-slate-800 p-6 rounded-3xl max-w-sm w-full border-2 border-blue-500/50 shadow-2xl relative" onClick={e => e.stopPropagation()}>
+                            <div className="text-center space-y-4">
+                                <div className="text-4xl">👁️</div>
+                                <h3 className="text-2xl font-black text-white">מה לחפש?</h3>
+                                <div className="text-lg leading-relaxed text-slate-300 font-medium">
+                                    "{steps.find(s => s.id === showVisualGuide)?.visual}"
+                                </div>
+                                <button onClick={() => setShowVisualGuide(null)} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold mt-4">הבנתי, תודה</button>
+                            </div>
+                        </div>
+                        </div>
+                    )}
+
+                    {/* Active Timer Bar */}
+                    {timer.seconds > 0 && (
+                        <div className="fixed bottom-0 left-0 w-full bg-slate-800 border-t border-orange-500 p-4 z-40 shadow-2xl">
+                        <div className="max-w-xl mx-auto flex justify-between items-center">
+                            <div>
+                                <span className="text-xs text-slate-400 block">הזמן שנותר:</span>
+                                <span className="text-4xl font-mono font-black text-orange-500">
+                                    {Math.floor(timer.seconds/60)}:{(timer.seconds%60).toString().padStart(2,'0')}
+                                </span>
+                            </div>
+                            <div className="flex gap-2">
+                                <button onClick={() => setTimer(t => ({...t, isActive: !t.isActive}))} className="bg-slate-700 px-4 py-2 rounded-xl text-white font-bold">
+                                    {timer.isActive ? '⏸️' : '▶️'}
+                                </button>
+                                <button onClick={() => setTimer({id:null, seconds:0, isActive:false})} className="bg-slate-700 px-4 py-2 rounded-xl text-white font-bold">❌</button>
+                            </div>
+                        </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<SourdoughApp />);
+    </script>
+</body>
+</html>
